@@ -25,7 +25,7 @@
 | 附表 | 7 张，逐格转录（楼梯踏步、疏散净宽、日照、退距、线宽组、厕所隔间、单出口规模） |
 | 检查规则 | 25 条 |
 | 能自动判的条文 | 20 / 626（3%） |
-| 测试 | 132 passed |
+| 测试 | 136 passed |
 | 命令 | `doctor` 体检 / `check` 判定 / `kb` 检索 / `kb coverage` 看覆盖 |
 | 分发 | pip 包（wheel 里带 `data/`）+ 本地打包的 exe（**不进仓库**） |
 
@@ -37,6 +37,11 @@
 规则抛 `rules.NotEvaluated`，`run_rules` 记成 `Finding(skipped=True)`。报告单列
 「未判定」，不计入 error/warning/info，也不算「通过」；JSON 多一个 `skipped` 列表。
 新规则只要用 mm 数值，开头先调 `_need_mm(ctx)`。
+
+**DWG 输入（2026-11）**：ezdxf 只读 DXF，DWG 不解析、也不内置转换器。
+`check` 和 GUI 在读取失败时按文件头（`AC10…`，不看扩展名）认出 DWG，
+直接提示「另存为 DXF」或「先用 ODA File Converter 转一道」，不再抛
+`DXFStructureError`。实现在 `src/cadspec/dwg.py`，测试 `tests/test_dwg.py`。
 
 **没做到的**：agent 在动手画之前不会来问规范。这是下一阶段的全部工作。
 

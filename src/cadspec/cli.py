@@ -47,6 +47,12 @@ def cmd_check(args: argparse.Namespace) -> int:
     try:
         ctx = build_context(path, scale=args.scale, level=args.level)
     except Exception as exc:
+        from .dwg import hint_for
+
+        hint = hint_for(path)
+        if hint:
+            print(hint, file=sys.stderr)
+            return 2
         print(f"读取 DXF 失败：{type(exc).__name__}: {exc}", file=sys.stderr)
         return 2
 

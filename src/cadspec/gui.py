@@ -168,7 +168,13 @@ class App:
                 text = report.render_text(ctx, results, load_clauses(), version=__version__)
             self._q.put(("ok", text))
         except Exception as exc:  # noqa: BLE001 - 窗口里要把任何异常都变成一句话
-            self._q.put(("err", f"{type(exc).__name__}: {exc}"))
+            from cadspec.dwg import hint_for
+
+            hint = hint_for(path)
+            if hint:
+                self._q.put(("dwg", hint))
+            else:
+                self._q.put(("err", f"{type(exc).__name__}: {exc}"))
 
     def _drain(self) -> None:
         try:
@@ -180,10 +186,15 @@ class App:
                     self._append(text)
                     self._scroll_top()
                     self.status.set("完成")
+                elif kind == "dwg":
+                    self._clear()
+                    self._append(text)
+                    self.status.set("失败")
                 else:
                     self._clear()
                     self._append("这次没跑成。原因：\n\n" + text + "\n\n"
-                                 "常见原因：文件不是 DXF、文件被 CAD 占用、或者图太大。\n")
+                                 "常见原因：文件不是 DXF、文件不完整或已损坏、"
+                                 "或者正被 CAD 占用。\n")
                     self.status.set("失败")
         except queue.Empty:
             pass
