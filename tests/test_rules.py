@@ -6,11 +6,13 @@
 """
 from __future__ import annotations
 
+import json
 import re
 
 import ezdxf
 import pytest
 
+from cadspec import report
 from cadspec.kb import load_clauses, load_rules, validate_kb
 from cadspec.review import build_context
 from cadspec.rules import run_rules
@@ -175,6 +177,69 @@ def test_inch_units_are_an_error(tmp_path):
     found = _findings(tmp_path, doc)
     assert found["R-UNIT-001"]
     assert found["R-UNIT-001"][0].severity.value == "error"
+
+
+def test_inch_text_height_is_converted_before_judging(tmp_path):
+    """英寸图里的字高要先折成 mm 再判：10in=254mm，1:100 打印 2.54mm，合规。
+
+    不折算是 10/100=0.1mm，会误报成字高过小。
+    """
+    doc = _doc()
+    doc.header["$INSUNITS"] = 1
+    doc.modelspace().add_text("ABC", height=10, dxfattribs={"layer": "标注"})
+    path = tmp_path / "inch.dxf"
+    doc.saveas(path)
+
+    ctx = build_context(path, scale=100)
+    assert ctx.unit_to_mm == 25.4
+    assert ctx.texts[0]["height_printed"] == pytest.approx(2.54)
+    found = {r.rule_id: fs for r, fs in run_rules(ctx, load_rules())}
+    assert found["R-TEXT-001"] == []
+
+
+def test_meter_axis_circle_is_converted_before_judging(tmp_path):
+    """米制图里 φ900mm 的轴号圆（r=0.45m）按 1:100 打印是 9mm，合规。"""
+    doc = _doc()
+    doc.header["$INSUNITS"] = 6
+    msp = doc.modelspace()
+    msp.add_circle((0, 0), radius=0.45, dxfattribs={"layer": "轴线"})
+    msp.add_text("1", height=0.3, dxfattribs={"layer": "轴线"})
+    path = tmp_path / "meter.dxf"
+    doc.saveas(path)
+
+    ctx = build_context(path, scale=100)
+    assert ctx.circles[0]["radius"] == pytest.approx(450.0)
+    found = {r.rule_id: fs for r, fs in run_rules(ctx, load_rules())}
+    assert found["R-AXIS-001"] == []
+
+
+def test_non_mm_strict_skips_geometry_and_lists_skipped(tmp_path):
+    """单位不是 mm 时，房间/门窗规则必须报「未判定」，不能算通过，更不能按 mm 硬算。"""
+    path = _room_doc(tmp_path, 4000, 3000, "卧室")
+    doc = ezdxf.readfile(str(path))
+    doc.header["$INSUNITS"] = 6
+    doc.saveas(path)
+
+    ctx = build_context(path, scale=100, level="strict")
+    assert ctx.rooms == []
+    assert ctx.openings == []
+    assert "不是毫米" in (ctx.geometry_note or "")
+
+    results = run_rules(ctx, load_rules())
+    found = {r.rule_id: fs for r, fs in results}
+    for rule_id in ("R-ROOM-001", "R-OPEN-003", "R-OPEN-004"):
+        assert found[rule_id], rule_id
+        assert all(f.skipped for f in found[rule_id]), rule_id
+    assert found["R-UNIT-001"][0].severity.value == "error"
+
+    text = report.render_text(ctx, results, load_clauses(), version="test")
+    assert "未判定" in text
+    assert "✓ [R-ROOM-001]" not in text
+
+    payload = json.loads(report.render_json(ctx, results))
+    skipped_ids = {s["rule_id"] for s in payload["skipped"]}
+    assert {"R-ROOM-001", "R-OPEN-004"} <= skipped_ids
+    assert all(f["rule_id"] not in skipped_ids for f in payload["findings"])
 
 
 # ---------------------------------------------------------------- 深度规定

@@ -62,7 +62,9 @@ def _header(ctx: ReviewContext) -> list[str]:
     ext = ""
     if ctx.extents:
         (x0, y0), (x1, y1) = ctx.extents
-        ext = f"{x1 - x0:,.0f} x {y1 - y0:,.0f} mm"
+        factor = ctx.unit_to_mm or 1.0
+        unit = "mm" if ctx.unit_to_mm else "图形单位"
+        ext = f"{(x1 - x0) * factor:,.0f} x {(y1 - y0) * factor:,.0f} {unit}"
     return [
         f"文件    {ctx.path}",
         f"版本    {ctx.dxfversion}   单位 $INSUNITS={ctx.insunits}   LTSCALE={ctx.ltscale:g}",
@@ -81,15 +83,25 @@ def render_text(ctx: ReviewContext, results: list[tuple[Rule, list[Finding]]],
     out.append(_c("=" * 78, "dim"))
     out.extend(_header(ctx))
     out.append("")
+    if ctx.geometry_note:
+        lines = _wrap("注意  " + ctx.geometry_note, 76)
+        out.append(_c(lines[0], "yellow"))
+        for line in lines[1:]:
+            out.append(_c("      " + line, "yellow"))
+        out.append("")
 
     by_level: dict[str, list[tuple[Rule, Finding]]] = {"error": [], "warning": [], "info": []}
     passed: list[Rule] = []
+    skipped: list[tuple[Rule, Finding]] = []
     for rule, findings in results:
         if not findings:
             passed.append(rule)
             continue
         for f in findings:
-            by_level[f.severity.value].append((rule, f))
+            if f.skipped:
+                skipped.append((rule, f))
+            else:
+                by_level[f.severity.value].append((rule, f))
 
     for level in ("error", "warning", "info"):
         items = by_level[level]
@@ -122,8 +134,17 @@ def render_text(ctx: ReviewContext, results: list[tuple[Rule, list[Finding]]],
                 out.append(_c(f"  合计  {f.count} 处", "dim"))
             out.append("")
 
+    if skipped:
+        out.append(_c(f"── 未判定  {len(skipped)} 条（前提不成立，未下结论） " + "─" * 24, "cyan"))
+        for rule, f in skipped:
+            out.append(_c(f"[{f.rule_id}] {rule.title}", "bold"))
+            for line in _wrap(f.message, 74):
+                out.append("  " + line)
+            out.append("")
+
+    judged = len(results) - len(skipped)
     if passed:
-        out.append(_c(f"── 通过  {len(passed)} 条 " + "─" * 48, "green"))
+        out.append(_c(f"── 通过  {len(passed)}/{judged} 条 " + "─" * 48, "green"))
         for rule in passed:
             out.append(_c(f"  ✓ [{rule.rule_id}] {rule.title}", "green"))
         out.append("")
@@ -163,7 +184,7 @@ def render_text(ctx: ReviewContext, results: list[tuple[Rule, list[Finding]]],
     n_info = len(by_level["info"])
     out.append(_c("=" * 78, "dim"))
     summary = (f"  合计  error {n_err}   warning {n_warn}   info {n_info}   "
-               f"通过 {len(passed)}/{len(results)} 条规则")
+               f"未判定 {len(skipped)}   通过 {len(passed)}/{judged} 条规则")
     out.append(_c(summary, "bold"))
     out.append(_c("=" * 78, "dim"))
     return "\n".join(out)
@@ -193,10 +214,12 @@ def render_markdown(ctx: ReviewContext, results: list[tuple[Rule, list[Finding]]
         parts = line.split(None, 1)
         out.append(f"| {parts[0]} | {parts[1] if len(parts) > 1 else ''} |")
     out.append("")
+    if ctx.geometry_note:
+        out.append(f"> **注意**：{ctx.geometry_note}\n")
 
     for level in ("error", "warning", "info"):
         items = [(r, f) for r, f in [(r, f) for r, fs in results for f in fs]
-                 if f.severity.value == level]
+                 if f.severity.value == level and not f.skipped]
         if not items:
             continue
         out.append(f"### {LEVEL_BADGE[level]}（{len(items)}）\n")
@@ -216,6 +239,14 @@ def render_markdown(ctx: ReviewContext, results: list[tuple[Rule, list[Finding]]
             if f.count > 1:
                 out.append(f"- 合计：{f.count} 处")
             out.append("")
+
+    skipped = [(r, f) for r, fs in results for f in fs if f.skipped]
+    if skipped:
+        out.append(f"### 未判定（{len(skipped)}）\n")
+        out.append("前提不成立，这些条文这次没有下结论，不算通过。\n")
+        for rule, f in skipped:
+            out.append(f"- **[{f.rule_id}] {rule.title}** — {f.message}")
+        out.append("")
 
     if ctx.completeness:
         comp = ctx.completeness
@@ -265,6 +296,15 @@ def render_json(ctx: ReviewContext, results: list[tuple[Rule, list[Finding]]]) -
                 "count": f.count,
             }
             for _rule, findings in results for f in findings
+            if not f.skipped
+        ],
+        "skipped": [
+            {
+                "rule_id": f.rule_id,
+                "title": rule.title,
+                "reason": f.message,
+            }
+            for rule, findings in results for f in findings if f.skipped
         ],
     }
     return json.dumps(payload, ensure_ascii=False, indent=2)

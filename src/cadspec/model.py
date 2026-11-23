@@ -12,6 +12,35 @@ from enum import Enum
 from typing import Any
 
 
+# $INSUNITS 代码 -> 1 个图形单位等于多少毫米（DXF 参考手册的取值）。
+# 0 表示"无单位"，国内图纸默认按 mm 处理，这是行业惯例，不是规范规定。
+UNIT_TO_MM: dict[int, float] = {
+    0: 1.0,
+    1: 25.4,          # 英寸
+    2: 304.8,         # 英尺
+    3: 1609344.0,     # 英里
+    4: 1.0,           # 毫米
+    5: 10.0,          # 厘米
+    6: 1000.0,        # 米
+    7: 1000000.0,     # 千米
+    8: 2.54e-5,       # 微英寸
+    9: 0.0254,        # 密尔
+    10: 914.4,        # 码
+    11: 1e-7,         # 埃
+    12: 1e-6,         # 纳米
+    13: 1e-3,         # 微米
+    14: 100.0,        # 分米
+    15: 10000.0,      # 十米
+    16: 100000.0,     # 百米
+}
+
+UNIT_NAMES: dict[int, str] = {
+    0: "无单位", 1: "英寸", 2: "英尺", 3: "英里", 4: "毫米", 5: "厘米",
+    6: "米", 7: "千米", 8: "微英寸", 9: "密尔", 10: "码", 11: "埃",
+    12: "纳米", 13: "微米", 14: "分米", 15: "十米", 16: "百米",
+}
+
+
 class Severity(str, Enum):
     ERROR = "error"      # 违反"应/必须/不得"类条文
     WARNING = "warning"  # 违反"宜/不宜"类条文，或依赖未确定的出图条件
@@ -87,6 +116,8 @@ class Finding:
     actual: Any = None
     sample: list[str] = field(default_factory=list)   # 同类样本，报告里合并展示
     count: int = 1
+    skipped: bool = False          # 前置条件不成立，本条未判定（不是通过）
+
 
 
 @dataclass
@@ -120,6 +151,15 @@ class ReviewContext:
     @property
     def is_metric(self) -> bool:
         return self.insunits == 4 or self.insunits == 0
+
+    @property
+    def unit_to_mm(self) -> float | None:
+        """1 个图形单位等于多少毫米；未知单位返回 None（不能硬按 mm 算）。"""
+        return UNIT_TO_MM.get(self.insunits)
+
+    @property
+    def unit_name(self) -> str:
+        return UNIT_NAMES.get(self.insunits, f"代码 {self.insunits}")
 
     @property
     def paper_mm(self) -> tuple[float, float]:

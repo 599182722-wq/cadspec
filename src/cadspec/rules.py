@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """规则实现。每个 check 函数签名 (ctx, params) -> list[Finding]。
 
 约定：
@@ -44,21 +44,46 @@ def _f(rule: Rule | None, msg: str, **kw) -> Finding:
 
 # ---------------------------------------------------------------- 前置条件
 
+class NotEvaluated(Exception):
+    """本条规则的前提不成立（图纸缺信息、单位不可换算等），不下结论。
+
+    抛这个异常而不是 return [] 或 return Finding(INFO 通过)，是为了让报告能
+    把"没判"和"判了没问题"分开。没判的说成通过，比报错更危险。
+    """
+
+
+def _need_mm(ctx: ReviewContext) -> None:
+    if not ctx.is_metric:
+        raise NotEvaluated(
+            f"图形单位是{ctx.unit_name}（$INSUNITS={ctx.insunits}），不是毫米；"
+            "房间面积、短边、门窗净宽都按 mm 阈值判定，本条未判定。"
+        )
+
+
 @check("unit_not_mm")
 def unit_not_mm(ctx: ReviewContext, params: dict) -> list[Finding]:
     allowed = params.get("allowed", [4, 0])
     if ctx.insunits in allowed:
         return []
-    names = {1: "英寸", 2: "英尺", 5: "厘米", 6: "米", 3: "英里", 8: "微米"}
+    factor = ctx.unit_to_mm
+    if factor is not None:
+        tail = (
+            f"字高与轴号圆直径已按 1 单位 = {factor:g}mm 折算后判定；"
+            "房间面积、短边、门窗净宽需要毫米坐标，本轮未判定。"
+        )
+    else:
+        tail = "该单位没有到毫米的换算关系，所有尺寸类条文均未判定。"
     return [Finding(
         rule_id="R-UNIT-001",
         severity=Severity.ERROR,
         message=(
-            f"图形单位 $INSUNITS={ctx.insunits}（{names.get(ctx.insunits, '未知')}），不是毫米。"
-            "本工具所有几何判定（线宽、字高、轴号圆直径）都以 mm 为前提，单位错误时其余结论全部失效。"
+            f"图形单位 $INSUNITS={ctx.insunits}（{ctx.unit_name}），不是毫米。"
+            "本工具的面积、净宽、字高、轴号圆直径阈值都是 mm，"
+            + tail
+            + "国内建筑图纸的通行做法是把 $INSUNITS 设为 4（毫米）。"
         ),
-        actual=ctx.insunits,
-        expected=allowed,
+        actual=f"{ctx.unit_name}（代码 {ctx.insunits}）",
+        expected="毫米（代码 4）或无单位（代码 0）",
     )]
 
 
@@ -213,6 +238,11 @@ def axis_forbidden_letters(ctx: ReviewContext, params: dict) -> list[Finding]:
 def axis_circle_diameter(ctx: ReviewContext, params: dict) -> list[Finding]:
     if not ctx.scale:
         return []
+    factor = ctx.unit_to_mm
+    if factor is None:
+        raise NotEvaluated(
+            f"图形单位 $INSUNITS={ctx.insunits}（{ctx.unit_name}）无法折算为毫米，轴号圆直径未判定。"
+        )
     lo = float(params.get("min_mm", 8.0)) - float(params.get("tolerance_mm", 0.5))
     hi = float(params.get("max_mm", 10.0)) + float(params.get("tolerance_mm", 0.5))
     bad, ok = [], 0
@@ -234,7 +264,8 @@ def axis_circle_diameter(ctx: ReviewContext, params: dict) -> list[Finding]:
         message=(
             f"{len(bad)} 个轴号圆圈按 1:{ctx.scale} 出图后直径为 {bad[0][1]}mm，"
             f"不在 §8.0.2 的 8mm～10mm 范围。注意该尺寸指打印图纸上的尺寸："
-            f"1:{ctx.scale} 时模型空间直径应为 {8*ctx.scale}～{10*ctx.scale}mm。"
+            f"1:{ctx.scale} 时模型空间直径应为 {8*ctx.scale/factor:g}～{10*ctx.scale/factor:g}"
+            f" 图形单位（1 单位 = {factor:g}mm）。"
         ),
         actual=[f"{name}: {d}mm" for name, d in bad[:8]],
         expected=f"{lo}～{hi}mm（打印尺寸）",
@@ -342,6 +373,11 @@ def axis_order(ctx: ReviewContext, params: dict) -> list[Finding]:
 def text_height_printed(ctx: ReviewContext, params: dict) -> list[Finding]:
     if not ctx.scale:
         return []
+    factor = ctx.unit_to_mm
+    if factor is None:
+        raise NotEvaluated(
+            f"图形单位 $INSUNITS={ctx.insunits}（{ctx.unit_name}）无法折算为毫米，字高未判定。"
+        )
     min_mm = float(params.get("min_mm", 2.5))
     bad = []
     for t in ctx.texts:
@@ -358,9 +394,13 @@ def text_height_printed(ctx: ReviewContext, params: dict) -> list[Finding]:
     groups: dict[tuple, list[dict]] = {}
     for t in bad:
         groups.setdefault((t["layer"], round(t["height"], 2)), []).append(t)
+    min_units = min_mm * ctx.scale / factor
     parts = []
     for (layer, h), items in groups.items():
-        parts.append(f"{layer} 层 {h:g}mm 模型字高×{len(items)}处（打印 {h/ctx.scale:.2f}mm）")
+        parts.append(
+            f"{layer} 层 模型字高 {h*factor:g}mm ×{len(items)}处"
+            f"（打印 {items[0]['height_printed']:.2f}mm）"
+        )
 
     return [Finding(
         rule_id="R-TEXT-001",
@@ -369,11 +409,15 @@ def text_height_printed(ctx: ReviewContext, params: dict) -> list[Finding]:
         message=(
             f"{len(bad)} 处字母/数字文本按 1:{ctx.scale} 出图后字高小于 {min_mm}mm。"
             "§5.0.7 用\"不应\"，属强制（禁止性）。"
-            "该条尺寸指打印成品图纸，换算关系是：模型字高 ÷ 出图比例 = 打印字高。"
-            f"若按 1:{ctx.scale} 出图，模型字高需 ≥{int(min_mm*ctx.scale)}mm。"
+            "该条尺寸指打印成品图纸，换算关系是：模型字高 × 单位换算 ÷ 出图比例 = 打印字高。"
+            f"若按 1:{ctx.scale} 出图，模型字高需 ≥{min_units:g} 图形单位"
+            f"（本图 1 单位 = {factor:g}mm）。"
         ),
         actual=parts[:6],
-        expected=f"打印字高 >= {min_mm}mm（1:{ctx.scale} 时模型字高 >= {int(min_mm*ctx.scale)}mm）",
+        expected=(
+            f"打印字高 >= {min_mm}mm"
+            f"（1:{ctx.scale} 时模型字高 >= {min_units:g} 图形单位 / {min_mm*ctx.scale:g}mm）"
+        ),
         sample=[f"{t['text']}@{t['layer']}" for t in bad[:8]],
         handle=bad[0]["handle"],
         location=(bad[0]["x"], bad[0]["y"]),
@@ -543,6 +587,14 @@ def run_rules(ctx: ReviewContext, rules: list[Rule]) -> list[tuple[Rule, list[Fi
             continue
         try:
             found = fn(ctx, rule.params)
+        except NotEvaluated as exc:  # 前提不成立：报告里单列「未判定」，不算通过
+            results.append((rule, [Finding(
+                rule_id=rule.rule_id,
+                severity=Severity.INFO,
+                message=str(exc),
+                skipped=True,
+            )]))
+            continue
         except Exception as exc:  # 单条规则崩了不影响整份报告
             results.append((rule, [Finding(
                 rule_id=rule.rule_id,
@@ -593,6 +645,7 @@ def _room_name(r: dict) -> str:
 @check("room_area_below")
 def room_area_below(ctx: ReviewContext, params: dict) -> list[Finding]:
     """指定用途的房间，净使用面积低于条文下限。"""
+    _need_mm(ctx)
     rooms = _rooms_of(ctx, params)
     if not rooms:
         return []
@@ -617,6 +670,7 @@ def room_area_below(ctx: ReviewContext, params: dict) -> list[Finding]:
 @check("room_short_side_below")
 def room_short_side_below(ctx: ReviewContext, params: dict) -> list[Finding]:
     """指定用途的房间，最小短边低于条文下限。"""
+    _need_mm(ctx)
     rooms = _rooms_of(ctx, params)
     if not rooms:
         return []
@@ -654,6 +708,7 @@ def _openings(ctx: ReviewContext, kinds: tuple[str, ...]) -> list[dict]:
 @check("opening_kind_unknown")
 def opening_kind_unknown(ctx: ReviewContext, params: dict) -> list[Finding]:
     """洞口既不像门也不像窗——不是图错了，是图面表达不足以支撑判断。"""
+    _need_mm(ctx)
     unknown = _openings(ctx, ("unknown",))
     if not unknown:
         return []
@@ -675,6 +730,7 @@ def opening_kind_unknown(ctx: ReviewContext, params: dict) -> list[Finding]:
 @check("door_width_below")
 def door_width_below(ctx: ReviewContext, params: dict) -> list[Finding]:
     """门洞宽度低于条文下限。"""
+    _need_mm(ctx)
     doors = _openings(ctx, ("door",))
     if not doors:
         return []
@@ -723,6 +779,7 @@ def _exterior_doors(ctx: ReviewContext, tol: float) -> list[dict]:
 @check("entrance_door_width_below")
 def entrance_door_width_below(ctx: ReviewContext, params: dict) -> list[Finding]:
     """户门太窄。量的是洞口宽，条文要的是通行净宽，所以阈值要先加上门框。"""
+    _need_mm(ctx)
     if ctx.geometry_level != "strict" or not ctx.rooms:
         return []
     min_net = float(params.get("min_net_width_mm", 0))
@@ -755,6 +812,7 @@ def door_width_below_for_room(ctx: ReviewContext, params: dict) -> list[Finding]
     用途不同门槛不同：卧室门 0.80m、厨卫门 0.70m、户门 0.90m。
     统一按最低档判会放过卧室门，所以要先知道这扇门通向哪。
     """
+    _need_mm(ctx)
     if ctx.geometry_level != "strict" or not ctx.rooms:
         return []
     purpose = params.get("purpose")
@@ -803,6 +861,7 @@ def no_exterior_door(ctx: ReviewContext, params: dict) -> list[Finding]:
     polygonize 只能围出已经画了墙的地方，画漏的墙、没开的门，它一律当作不存在。
     所以这类检查只能反着做——先假定该有，再看有没有。
     """
+    _need_mm(ctx)
     if ctx.geometry_level != "strict" or not ctx.rooms:
         return []
     doors = _openings(ctx, ("door",))

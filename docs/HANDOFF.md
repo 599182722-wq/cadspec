@@ -25,12 +25,18 @@
 | 附表 | 7 张，逐格转录（楼梯踏步、疏散净宽、日照、退距、线宽组、厕所隔间、单出口规模） |
 | 检查规则 | 25 条 |
 | 能自动判的条文 | 20 / 626（3%） |
-| 测试 | 127 passed |
+| 测试 | 132 passed |
 | 命令 | `doctor` 体检 / `check` 判定 / `kb` 检索 / `kb coverage` 看覆盖 |
 | 分发 | pip 包（wheel 里带 `data/`）+ 本地打包的 exe（**不进仓库**） |
 
 **已经能跑通的闭环**：`doctor` 说图能不能读 → `check` 判 → 改图 → 再 `check` 直到 error 归零。
 这条在 `1.dxf` 上验证过。
+
+**单位守卫（2026-11）**：`$INSUNITS` 不是 4/0 时，字高与轴号圆直径先按
+`model.UNIT_TO_MM` 折算再除以比例；房间/门窗的几何识别直接跳过（阈值写死是 mm），
+规则抛 `rules.NotEvaluated`，`run_rules` 记成 `Finding(skipped=True)`。报告单列
+「未判定」，不计入 error/warning/info，也不算「通过」；JSON 多一个 `skipped` 列表。
+新规则只要用 mm 数值，开头先调 `_need_mm(ctx)`。
 
 **没做到的**：agent 在动手画之前不会来问规范。这是下一阶段的全部工作。
 
@@ -100,6 +106,9 @@ L3 `check` 这一阶段不加规则。**
   `'NoneType' object has no attribute 'isatty'`。颜色探测必须先判 `stream is None`；
   GUI 里再用 `report.set_color(False)` 关掉 ANSI（Text 控件不解释转义序列）。
   回归测试在 `tests/test_report.py`。
+- **非 mm 单位不能硬套 mm 阈值**：`$INSUNITS=6`（米）的图，房间面积会差 1000 倍、
+  门宽差 1000 倍，不换算还算"合规"比报错更危险。字高与轴号半径可以折算；
+  几何识别（`GRID_MM`/`GAP_MAX` 和经验阈值写死 mm）直接跳过，宁可不下结论。
 
 ---
 

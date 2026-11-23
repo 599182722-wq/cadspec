@@ -12,7 +12,7 @@ from pathlib import Path
 
 import ezdxf
 
-from .model import ReviewContext
+from .model import UNIT_NAMES, UNIT_TO_MM, ReviewContext
 
 # 轴号文本的形态：1 / A / AA / A1 / 1/D / D/1
 AXIS_LABEL_RE = re.compile(r"^(?:\d{1,3}|[A-Z]{1,2}|[A-Z]\d{1,2}|\d{1,3}/[A-Z]|[A-Z]/\d{1,3})$")
@@ -48,6 +48,8 @@ def _completeness(
     dim_count: int,
     texts: list[dict],
     level: str,
+    unit_ok: bool = True,
+    unit_detail: str = "毫米",
 ) -> dict:
     """图面完整性清单。
 
@@ -63,12 +65,17 @@ def _completeness(
             "detail": detail, "unlocks": unlocks,
         })
 
+    # 0 图形单位：其它一切尺寸判定的前提
+    add("units", "图形单位", unit_ok, unit_detail,
+        "所有尺寸类条文（房间面积、短边、门窗宽、字高、轴号）")
+
     # 1 房间命名
     if level != "strict":
         add("room_label", "房间名称", None,
             "未启用几何识别（需要 --level strict）", "房间尺度类规则")
     elif not rooms:
-        add("room_label", "房间名称", False, "没有识别到任何房间",
+        add("room_label", "房间名称", False,
+            "没有识别到任何房间" if unit_ok else "图形单位不是毫米，几何识别已跳过",
             "房间尺度类规则（卧室/厨房/卫生间面积、短边、门宽分档）")
     else:
         named = sum(1 for r in rooms if r.get("label"))
@@ -82,6 +89,9 @@ def _completeness(
     unknown = [o for o in openings if o.get("kind") == "unknown" and o.get("filled")]
     if level != "strict":
         add("opening_kind", "门窗类型", None, "未启用几何识别", "门宽分档")
+    elif not unit_ok:
+        add("opening_kind", "门窗类型", False, "图形单位不是毫米，几何识别已跳过",
+            "门宽分档（户门 0.90 / 卧室门 0.80 / 厨卫门 0.70）")
     else:
         add("opening_kind", "门窗类型", not unknown,
             f"门 {len(doors)} 处、窗 {len(wins)} 处、未区分 {len(unknown)} 处",
@@ -152,6 +162,10 @@ def build_context(path: str | Path, scale: int = 100, level: str = "basic") -> R
     doc = ezdxf.readfile(str(path))
     msp = doc.modelspace()
 
+    insunits = int(_hdr(doc, "$INSUNITS", 0))
+    mm_per_unit = UNIT_TO_MM.get(insunits)      # None = 未知单位，不能硬按 mm 算
+    linear_factor = mm_per_unit if mm_per_unit is not None else 1.0
+
     layers: list[dict] = []
     for lyr in doc.layers:
         layers.append({
@@ -189,7 +203,7 @@ def build_context(path: str | Path, scale: int = 100, level: str = "basic") -> R
                 "layer": lname,
                 "text": content,
                 "height": h,
-                "height_printed": h / scale if scale else h,
+                "height_printed": (h * linear_factor / scale) if scale else h,
                 "x": x,
                 "y": y,
                 "is_axis_label": bool(
@@ -202,7 +216,7 @@ def build_context(path: str | Path, scale: int = 100, level: str = "basic") -> R
             circles.append({
                 "handle": e.dxf.handle,
                 "layer": lname,
-                "radius": float(e.dxf.radius),
+                "radius": float(e.dxf.radius) * linear_factor,
                 "cx": float(c[0]),
                 "cy": float(c[1]),
             })
@@ -241,7 +255,15 @@ def build_context(path: str | Path, scale: int = 100, level: str = "basic") -> R
     rooms: list[dict] = []
     openings: list[dict] = []
     geometry_note: str | None = None
-    if level == "strict":
+    metric = insunits in (0, 4)
+    if level == "strict" and not metric:
+        # 几何识别的阈值全是 mm（GRID_MM/GAP_MAX），非 mm 图不能硬套，
+        # 否则面积、净宽会整体差一个换算系数，得出错误的"合规/不合规"。
+        geometry_note = (
+            f"图形单位不是毫米（$INSUNITS={insunits}，{UNIT_NAMES.get(insunits, '未知单位')}），"
+            "几何识别已跳过；房间、门窗等尺寸类条文未判定。"
+        )
+    elif level == "strict":
         try:
             from .geometry import extract
             from .rooms import annotate
@@ -261,10 +283,20 @@ def build_context(path: str | Path, scale: int = 100, level: str = "basic") -> R
     limmin = _hdr(doc, "$LIMMIN", (0.0, 0.0))
     limmax = _hdr(doc, "$LIMMAX", (420.0, 297.0))
 
+    if metric:
+        unit_detail = "毫米"
+    elif mm_per_unit is not None:
+        unit_detail = (
+            f"{UNIT_NAMES.get(insunits, insunits)}（1 单位 = {mm_per_unit:g}mm），"
+            "几何识别已跳过"
+        )
+    else:
+        unit_detail = f"$INSUNITS={insunits}，无法折算为毫米"
+
     return ReviewContext(
         path=str(path),
         dxfversion=doc.dxfversion,
-        insunits=int(_hdr(doc, "$INSUNITS", 0)),
+        insunits=insunits,
         ltscale=float(_hdr(doc, "$LTSCALE", 1.0)),
         limmin=(float(limmin[0]), float(limmin[1])),
         limmax=(float(limmax[0]), float(limmax[1])),
@@ -286,5 +318,6 @@ def build_context(path: str | Path, scale: int = 100, level: str = "basic") -> R
         completeness=_completeness(
             rooms, openings, layers, layer_counts,
             entity_counts.get("DIMENSION", 0), texts, level,
+            unit_ok=metric, unit_detail=unit_detail,
         ),
     )
