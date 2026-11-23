@@ -9,7 +9,29 @@ from typing import Any
 
 from .model import Clause, Finding, ReviewContext, Rule, Severity
 
-USE_COLOR = os.environ.get("NO_COLOR") is None and sys.stdout.isatty()
+
+def _stdout_supports_color() -> bool:
+    """判断终端能否显示 ANSI 颜色。
+
+    窗口化的 exe（PyInstaller --windowed / pythonw.exe）里 sys.stdout 是 None，
+    直接调 .isatty() 会抛 AttributeError，连模块都 import 不了。
+    """
+    stream = sys.stdout
+    if stream is None:
+        return False
+    try:
+        return bool(stream.isatty())
+    except (AttributeError, ValueError, OSError):
+        return False
+
+
+def set_color(enabled: bool) -> None:
+    """显式开关颜色。GUI 的文本框不解释 ANSI 转义序列，必须关掉。"""
+    global USE_COLOR
+    USE_COLOR = enabled
+
+
+USE_COLOR = os.environ.get("NO_COLOR") is None and _stdout_supports_color()
 C = {
     "reset": "\033[0m", "bold": "\033[1m", "dim": "\033[2m",
     "red": "\033[31m", "yellow": "\033[33m", "blue": "\033[34m",

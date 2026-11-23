@@ -157,6 +157,9 @@ class App:
                 text = doctor.render_text(rep, version=__version__)
             else:
                 from cadspec import report
+                # 报告要贴进 Text 控件，不是终端：ANSI 颜色在这里只会变成乱码转义符。
+                # 顺带绕开窗口化 exe（sys.stdout is None）下 on import 的颜色探测。
+                report.set_color(False)
                 from cadspec.kb import load_clauses, load_rules
                 from cadspec.review import build_context
                 from cadspec.rules import run_rules

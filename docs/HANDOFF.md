@@ -95,6 +95,11 @@ L3 `check` 这一阶段不加规则。**
 - **几何 bug 不会在单张图上暴露**：补图前后房间数变化是最灵敏的探针。
   `GRID_MM` 必须是 1.0，太细的量化会让 `polygonize` 判不出闭合。
 - **PyInstaller 打包后相对导入会失败**：入口脚本里用绝对导入 `from cadspec import ...`。
+- **窗口化 exe 里 `sys.stdout` 是 `None`**：`--windowed` 没有控制台，`sys.stdout.isatty()`
+  会抛 `AttributeError`，`report` 模块在 import 时就挂，GUI 只显示一句
+  `'NoneType' object has no attribute 'isatty'`。颜色探测必须先判 `stream is None`；
+  GUI 里再用 `report.set_color(False)` 关掉 ANSI（Text 控件不解释转义序列）。
+  回归测试在 `tests/test_report.py`。
 
 ---
 
