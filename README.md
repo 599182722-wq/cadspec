@@ -43,7 +43,18 @@ pyinstaller --noconfirm --onefile --windowed --name cadspec \
 pip install -e ".[dev]"
 ```
 
-**第一步：图纸体检（Doctor）**
+**查条文（Ask）**
+
+画之前先问一句，拿到条文原文、解读和机器可读约束：
+
+```bash
+cadspec ask "住宅厨房最小使用面积"
+cadspec ask "卫生间最小面积" --format json --limit 3
+```
+
+查不到就返回空，不拼凑；`--standard`、`--section` 可以把范围收窄到某本标准或某一章。
+
+**图纸体检（Doctor）**
 
 检查图纸是否具备“被自动审查”的基本条件（不阻塞流程，但能帮你排查数据失真）：
 
@@ -71,7 +82,7 @@ cadspec doctor 图纸.dxf
   尺寸标注  能  数量与比例一致性
 ```
 
-**第二步：合规审查（Check）**
+**合规审查（Check）**
 
 体检通过后，指定图面比例进行深度审查：
 

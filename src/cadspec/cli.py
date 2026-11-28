@@ -2,6 +2,7 @@
 """命令行入口。
 
   cadspec check  <dxf> [--scale 100] [--format text|md|json] [--only R-xxx]
+  cadspec ask    <一句话查询> [--standard GB55038-2025] [--limit 5]
   cadspec kb     list [--grep 关键字]
   cadspec kb     show <clause_id>
   cadspec kb     verify
@@ -9,6 +10,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -126,6 +128,29 @@ def _render_table(t: dict) -> list[str]:
     out = [line(header), "  " + "  ".join("-" * x for x in widths)]
     out += [line(r) for r in rows]
     return out
+
+
+def cmd_ask(args: argparse.Namespace) -> int:
+    """L1 检索：一句人话 → 相关条文。查不到就返回空，不猜。"""
+    from .search import render_text, search
+
+    hits = search(
+        args.query,
+        standard=args.standard,
+        section=args.section,
+        limit=args.limit,
+    )
+    if args.format == "json":
+        text = json.dumps([h.as_dict() for h in hits], ensure_ascii=False, indent=2)
+    else:
+        text = render_text(hits, args.query)
+
+    if args.output:
+        Path(args.output).write_text(text.rstrip("\n") + "\n", encoding="utf-8")
+        print(f"已写入 {args.output}", file=sys.stderr)
+    else:
+        print(text)
+    return 0
 
 
 def cmd_kb(args: argparse.Namespace) -> int:
@@ -285,6 +310,18 @@ def main(argv: list[str] | None = None) -> int:
     p_doc.add_argument("-o", "--output", default="",
                        help="把结果写入文件（UTF-8 无 BOM）")
     p_doc.set_defaults(func=cmd_doctor)
+
+    p_ask = sub.add_parser("ask", help="按人话查条文（L1 检索）")
+    p_ask.add_argument("query", help="自然语言查询，如「住宅厨房最小使用面积」")
+    p_ask.add_argument("--standard", default="",
+                       help="只查某本标准，如 GB55038-2025")
+    p_ask.add_argument("--section", default="",
+                       help="按章节过滤，如 4.1（子串匹配）")
+    p_ask.add_argument("--limit", type=int, default=5, help="最多返回几条（默认 5）")
+    p_ask.add_argument("--format", choices=["text", "json"], default="text")
+    p_ask.add_argument("-o", "--output", default="",
+                       help="把结果写入文件（UTF-8 无 BOM）")
+    p_ask.set_defaults(func=cmd_ask)
 
     p_kb = sub.add_parser("kb", help="查询/校验知识库")
     p_kb.add_argument("action", choices=["list", "show", "verify", "table", "coverage"])
