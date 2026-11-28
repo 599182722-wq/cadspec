@@ -17,8 +17,9 @@ import yaml
 from shapely.geometry import Point, Polygon
 
 from .geometry import Geometry, Room
+from .kb import DATA_DIR
 
-ROOMS_DIR = Path(__file__).resolve().parents[2] / "data" / "rooms"
+ROOMS_DIR = DATA_DIR / "rooms"
 
 
 @dataclass

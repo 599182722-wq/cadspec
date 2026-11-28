@@ -21,6 +21,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from .kb import DATA_DIR, load_clauses
+from .machine import describe
 from .model import Clause
 
 _CJK = re.compile(r"[\u3400-\u9fff]+")
@@ -305,8 +306,16 @@ def render_text(hits: list[Hit], query: str, limit_note: str = "") -> str:
         if c.interpret:
             out.append("   解读 " + c.interpret.replace("\n", "\n   "))
         machine = c.machine or {}
-        if machine:
-            out.append("   机器可读 " + json.dumps(machine, ensure_ascii=False))
+        constraints = machine.get("constraints") or []
+        if constraints:
+            out.append("   该取多少")
+            for item in constraints:
+                line = describe(item)
+                basis = item.get("basis")
+                out.append("     · " + line + (f"（推算：{basis}）" if basis else ""))
+        rest = {k: v for k, v in machine.items() if k != "constraints"}
+        if rest:
+            out.append("   机器可读 " + json.dumps(rest, ensure_ascii=False))
         out.append("")
     if limit_note:
         out.append(limit_note)

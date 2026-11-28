@@ -8,6 +8,7 @@ from pathlib import Path
 import yaml
 
 from .model import Clause, Rule, Severity, Status
+from . import machine
 
 def _resolve_data() -> Path:
     """找到 data 目录。
@@ -37,6 +38,7 @@ DATA_DIR = _resolve_data()
 KB_DIR = DATA_DIR / "kb"
 RULES_DIR = DATA_DIR / "rules"
 TABLES_DIR = DATA_DIR / "tables"
+CONSTRAINTS_FILE = DATA_DIR / "constraints.yaml"
 
 
 def _read_yaml(path: Path) -> dict:
@@ -44,8 +46,14 @@ def _read_yaml(path: Path) -> dict:
         return yaml.safe_load(fh) or {}
 
 
-def load_clauses(kb_dir: Path | None = None) -> dict[str, Clause]:
-    """返回 {clause_id: Clause}。文件头的 standard 作为缺省值下发到每条。"""
+def load_clauses(kb_dir: Path | None = None,
+                 constraints_path: Path | None = None) -> dict[str, Clause]:
+    """返回 {clause_id: Clause}。文件头的 standard 作为缺省值下发到每条。
+
+    默认同时加载 data/constraints.yaml，把 M2 的数值约束挂到 Clause.machine。
+    传了自定义 kb_dir（测试常用）且没指定 constraints_path 时不加载，避免污染。
+    """
+    use_default_constraints = kb_dir is None and constraints_path is None
     kb_dir = kb_dir or KB_DIR
     out: dict[str, Clause] = {}
     for path in sorted(kb_dir.glob("*.yaml")):
@@ -85,6 +93,10 @@ def load_clauses(kb_dir: Path | None = None) -> dict[str, Clause]:
             for key, val in extra.items():
                 setattr(clause, key, val)
             out[clause.clause_id] = clause
+    if constraints_path is None and use_default_constraints:
+        constraints_path = CONSTRAINTS_FILE
+    if constraints_path is not None:
+        machine.merge_constraints(out, machine.load_constraints(constraints_path))
     return out
 
 
@@ -164,8 +176,8 @@ def validate_kb(clauses: dict[str, Clause], rules: list[Rule],
         clause = clauses.get(cid)
         if clause is None:
             continue  # 上面已经报过 cite 不存在
-        machine = clause.machine or {}
-        level = machine.get("checkable")
+        mach = clause.machine or {}
+        level = mach.get("checkable")
         if level is None:
             problems.append(
                 f"{cid}: 被规则引用，但 machine 里没有 checkable"
@@ -181,4 +193,8 @@ def validate_kb(clauses: dict[str, Clause], rules: list[Rule],
                 f"{cid}: machine.checkable 标为 none，却被规则引用——"
                 "要么把等级改成 partial/full，要么删掉引用它的规则"
             )
+    # 数值约束（M2）：字段、单位、数值是否真在条文里出现。约束表本身是数据，
+    # 和 checkable 一样，必须能被自检拦住，否则 constrain 会给出没有依据的数。
+    problems.extend(machine.validate_clauses(clauses))
+
     return problems

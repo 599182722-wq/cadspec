@@ -1,0 +1,632 @@
+# M2：画图时该取多少 —— 能直接落到图上的数值约束。
+#
+# 这里只收「画图的人能决定、图上能量出来」的数值，判不了的不编。
+# 字段约定见 docs/design.md「10.1 machine 约束」；校验器在 src/cadspec/machine.py，
+# `cadspec kb verify` 会检查：字段名、单位、数值是否真在条文里出现。
+#
+# subject  被约束的对象（房间 / 构件 / 部位）
+# field    取值字段，后缀就是单位：_mm 毫米、_m2 平方米、min_steps 级、max_slope 坡度
+# value    数值；max_slope 用 "1:12" 这种字符串
+# condition 什么前提下成立；同一 subject+field 有多个值时靠它区分
+# basis    数值不是条文原字面量时，写清怎么推出来的
+version: 1
+constraints:
+  # ── GB55038-2025 住宅项目规范 ──────────────────────────────────────────
+  - clause: GB55038-2025/4.1.1
+    items:
+      - subject: 卧室
+        field: min_area_m2
+        value: 5
+      - subject: 卧室
+        field: min_area_m2
+        value: 9
+        condition: 兼起居室的卧室
+      - subject: 卧室
+        field: min_short_side_mm
+        value: 1800
+
+  - clause: GB55038-2025/4.1.2
+    checkable: partial
+    items:
+      - subject: 层高
+        field: min_height_mm
+        value: 3000
+        condition: 新建住宅
+      - subject: 卧室
+        field: min_height_mm
+        value: 2600
+        condition: 室内净高
+      - subject: 起居室
+        field: min_height_mm
+        value: 2600
+        condition: 室内净高
+      - subject: 卧室
+        field: min_height_mm
+        value: 2200
+        condition: 局部净高
+      - subject: 厨房
+        field: min_height_mm
+        value: 2200
+        condition: 室内净高
+      - subject: 卫生间
+        field: min_height_mm
+        value: 2200
+        condition: 室内净高
+
+  - clause: GB55038-2025/4.1.4
+    items:
+      - subject: 厨房
+        field: min_area_m2
+        value: 3.5
+
+  - clause: GB55038-2025/4.1.6
+    items:
+      - subject: 卫生间
+        field: min_area_m2
+        value: 2.5
+        condition: 便器、洗浴器、洗面器三件集中配置
+        note: 三件分散布置时不受这个数约束
+
+  - clause: GB55038-2025/4.1.9
+    checkable: partial
+    items:
+      - subject: 卫生间淋浴区墙面
+        field: min_height_mm
+        value: 2000
+        condition: 防水层高度
+      - subject: 卫生间洗面器处墙面
+        field: min_height_mm
+        value: 1200
+        condition: 防水层高度
+      - subject: 卫生间其他墙面
+        field: min_height_mm
+        value: 250
+        condition: 地面防水泛水翻起高度
+      - subject: 卫生间地面
+        field: max_slope
+        value: "1:100"
+        condition: 坡向地漏
+        basis: 排水坡度不应小于 1%，即 1:100
+
+  - clause: GB55038-2025/4.1.10
+    checkable: partial
+    items:
+      - subject: 卫生间地面
+        field: min_cof
+        value: 0.6
+
+  - clause: GB55038-2025/4.1.12
+    checkable: partial
+    items:
+      - subject: 厨房、卫生间、封闭阳台
+        field: max_level_difference_mm
+        value: 15
+        condition: 与相邻空间地面高差
+      - subject: 户门
+        field: max_level_difference_mm
+        value: 15
+        condition: 门槛高度及内外高差
+
+  - clause: GB55038-2025/4.1.13
+    checkable: partial
+    items:
+      - subject: 套内入口过道
+        field: min_clear_width_mm
+        value: 1100
+      - subject: 通往卧室、起居室的过道
+        field: min_clear_width_mm
+        value: 1000
+      - subject: 通往厨房、卫生间、贮藏室的过道
+        field: min_clear_width_mm
+        value: 900
+
+  - clause: GB55038-2025/4.1.14
+    items:
+      - subject: 户门
+        field: min_clear_width_mm
+        value: 900
+        condition: 新建住宅
+      - subject: 户门
+        field: min_clear_width_mm
+        value: 800
+        condition: 既有住宅改造
+      - subject: 卧室门
+        field: min_clear_width_mm
+        value: 800
+      - subject: 厨房门
+        field: min_clear_width_mm
+        value: 700
+      - subject: 卫生间门
+        field: min_clear_width_mm
+        value: 700
+
+  - clause: GB55038-2025/4.1.15
+    checkable: partial
+    items:
+      - subject: 阳台栏杆
+        field: min_railing_height_mm
+        value: 1200
+      - subject: 阳台栏杆
+        field: max_gap_mm
+        value: 110
+        condition: 竖向杆件间净距
+
+  - clause: GB55038-2025/4.1.16
+    checkable: partial
+    items:
+      - subject: 临空外窗
+        field: min_height_mm
+        value: 900
+        condition: 窗台距室内地面净高小于 0.90m 时的防护高度
+      - subject: 凸窗
+        field: min_height_mm
+        value: 900
+        condition: 窗台高度不大于 0.45m 时的防护高度，从窗台面起算
+      - subject: 凸窗
+        field: min_height_mm
+        value: 600
+        condition: 窗台高度大于 0.45m 时的防护高度，从窗台面起算
+
+  - clause: GB55038-2025/4.2.1
+    checkable: partial
+    items:
+      - subject: 公共走廊
+        field: min_clear_width_mm
+        value: 1200
+      - subject: 公共走廊
+        field: min_height_mm
+        value: 2200
+
+  - clause: GB55038-2025/4.2.2
+    checkable: partial
+    items:
+      - subject: 公共楼梯
+        field: min_clear_width_mm
+        value: 1000
+        condition: 最高入户层距室外地面不超过 15m 且一边设栏杆
+      - subject: 公共楼梯
+        field: min_clear_width_mm
+        value: 1100
+        condition: 两侧为墙体，或最高入户层距室外地面超过 15m
+      - subject: 公共楼梯踏步
+        field: min_tread_mm
+        value: 260
+      - subject: 公共楼梯踏步
+        field: max_riser_mm
+        value: 175
+      - subject: 公共楼梯扶手
+        field: min_handrail_height_mm
+        value: 900
+      - subject: 公共楼梯水平段栏杆
+        field: min_handrail_height_mm
+        value: 1200
+        condition: 水平段栏杆长度大于 0.50m
+      - subject: 公共楼梯栏杆
+        field: max_gap_mm
+        value: 110
+        condition: 竖向杆件间净距
+
+  - clause: GB55038-2025/4.2.4
+    checkable: partial
+    items:
+      - subject: 电梯轿厢门
+        field: min_clear_width_mm
+        value: 900
+      - subject: 电梯轿厢
+        field: min_width_mm
+        value: 1600
+        condition: 宽轿厢长边
+      - subject: 电梯轿厢
+        field: min_width_mm
+        value: 1500
+        condition: 宽轿厢短边
+      - subject: 电梯轿厢
+        field: min_width_mm
+        value: 1100
+        condition: 深轿厢宽度
+      - subject: 电梯轿厢
+        field: min_depth_mm
+        value: 2100
+        condition: 深轿厢深度
+
+  - clause: GB55038-2025/4.2.7
+    checkable: partial
+    items:
+      - subject: 公共出入口外门
+        field: min_clear_width_mm
+        value: 1100
+      - subject: 公共出入口外门
+        field: min_clear_width_mm
+        value: 800
+        condition: 双扇门时至少一扇
+      - subject: 公共出入口平台
+        field: min_depth_mm
+        value: 1500
+      - subject: 雨篷
+        field: min_depth_mm
+        value: 1000
+        condition: 挑出长度超过门扇开启最远点
+      - subject: 公共出入口台阶
+        field: min_railing_height_mm
+        value: 1200
+        condition: 台阶总高度超过 0.70m 且侧面临空时的防护净高
+
+  - clause: GB55038-2025/4.2.8
+    checkable: partial
+    items:
+      - subject: 临空栏杆
+        field: min_railing_height_mm
+        value: 1200
+      - subject: 临空栏杆
+        field: max_gap_mm
+        value: 110
+
+  # ── GB55031-2022 民用建筑通用规范 ──────────────────────────────────────
+  - clause: GB55031-2022/5.2.2
+    checkable: partial
+    items:
+      - subject: 室外台阶
+        field: min_tread_mm
+        value: 300
+      - subject: 室外台阶
+        field: max_riser_mm
+        value: 150
+
+  - clause: GB55031-2022/5.2.3
+    checkable: partial
+    items:
+      - subject: 台阶
+        field: min_steps
+        value: 2
+
+  - clause: GB55031-2022/5.3.2
+    checkable: partial
+    items:
+      - subject: 公共楼梯
+        field: min_clear_width_mm
+        value: 1100
+        condition: 按 2 股人流
+        basis: 每股人流 0.55m × 2 股
+
+  - clause: GB55031-2022/5.3.3
+    checkable: partial
+    items:
+      - subject: 靠墙扶手
+        field: min_clearance_mm
+        value: 40
+        condition: 扶手边缘距墙面完成面
+
+  - clause: GB55031-2022/5.3.5
+    checkable: partial
+    items:
+      - subject: 楼梯平台
+        field: min_width_mm
+        value: 1200
+      - subject: 楼梯平台
+        field: min_width_mm
+        value: 1300
+        condition: 中间有实体墙时扶手转向端
+      - subject: 直跑楼梯中间平台
+        field: min_width_mm
+        value: 900
+
+  - clause: GB55031-2022/5.3.6
+    checkable: partial
+    items:
+      - subject: 楼梯间门
+        field: min_clearance_mm
+        value: 600
+        condition: 距踏步边缘
+
+  - clause: GB55031-2022/5.3.7
+    checkable: partial
+    items:
+      - subject: 公共楼梯休息平台
+        field: min_height_mm
+        value: 2000
+      - subject: 公共楼梯梯段
+        field: min_height_mm
+        value: 2200
+
+  - clause: GB55031-2022/5.3.8
+    checkable: partial
+    items:
+      - subject: 公共楼梯梯段
+        field: min_steps
+        value: 2
+      - subject: 公共楼梯梯段
+        field: max_steps
+        value: 18
+
+  - clause: GB55031-2022/5.3.10
+    checkable: partial
+    items:
+      - subject: 相邻梯段
+        field: max_level_difference_mm
+        value: 10
+        condition: 踏步高度差
+
+  - clause: GB55031-2022/5.3.12
+    checkable: partial
+    items:
+      - subject: 公共走廊
+        field: min_clear_width_mm
+        value: 1300
+        condition: 除住宅外
+
+  - clause: GB55031-2022/5.4.2
+    checkable: partial
+    items:
+      - subject: 电梯
+        field: min_count
+        value: 2
+        condition: 高层公共建筑和高层非住宅类居住建筑
+
+  - clause: GB55031-2022/5.4.3
+    checkable: partial
+    items:
+      - subject: 自动扶梯出入口
+        field: min_width_mm
+        value: 2500
+        condition: 畅通区宽度，从扶手带端部算起
+      - subject: 自动扶梯
+        field: min_height_mm
+        value: 2300
+        condition: 梯级上空垂直净高
+
+  - clause: GB55031-2022/5.6.5
+    checkable: partial
+    items:
+      - subject: 公共厕所通道
+        field: min_clear_width_mm
+        value: 1300
+        condition: 隔间外开门时
+      - subject: 公共厕所通道
+        field: min_clear_width_mm
+        value: 1100
+        condition: 隔间内开门时
+
+  - clause: GB55031-2022/6.5.4
+    checkable: partial
+    items:
+      - subject: 公共走道窗扇
+        field: min_height_mm
+        value: 2000
+        condition: 窗扇底面距走道地面
+
+  - clause: GB55031-2022/6.5.6
+    checkable: partial
+    items:
+      - subject: 临空窗
+        field: min_height_mm
+        value: 800
+        condition: 窗台净高低于 0.80m 时的防护高度，由楼地面起算
+
+  # ── GB55019-2021 建筑与市政工程无障碍通用规范 ──────────────────────────
+  - clause: GB55019-2021/2.2.2
+    checkable: partial
+    items:
+      - subject: 无障碍通道
+        field: min_clear_width_mm
+        value: 1200
+      - subject: 无障碍通道
+        field: min_clear_width_mm
+        value: 1800
+        condition: 人员密集的公共场所
+
+  - clause: GB55019-2021/2.2.3
+    checkable: partial
+    items:
+      - subject: 检票口、结算口
+        field: min_clear_width_mm
+        value: 900
+        condition: 轮椅通道
+
+  - clause: GB55019-2021/2.3.1
+    checkable: partial
+    items:
+      - subject: 轮椅坡道
+        field: max_slope
+        value: "1:50"
+        condition: 横向坡度
+      - subject: 轮椅坡道
+        field: max_slope
+        value: "1:12"
+        condition: 纵向坡度
+      - subject: 轮椅坡道
+        field: max_slope
+        value: "1:10"
+        condition: 条件受限且坡段起止点高差不大于 150mm
+      - subject: 轮椅坡道
+        field: max_rise_mm
+        value: 750
+        condition: 每段坡道提升高度
+
+  - clause: GB55019-2021/2.3.2
+    checkable: partial
+    items:
+      - subject: 轮椅坡道
+        field: min_clear_width_mm
+        value: 1200
+
+  - clause: GB55019-2021/2.3.3
+    checkable: partial
+    items:
+      - subject: 轮椅坡道休息平台
+        field: min_depth_mm
+        value: 1500
+        condition: 水平长度
+
+  - clause: GB55019-2021/2.4.1
+    checkable: partial
+    items:
+      - subject: 无障碍出入口
+        field: max_slope
+        value: "1:20"
+        condition: 平坡出入口
+
+  - clause: GB55019-2021/2.4.2
+    checkable: partial
+    items:
+      - subject: 无障碍出入口平台
+        field: min_depth_mm
+        value: 1500
+        condition: 门完全开启状态下的净深度
+
+  - clause: GB55019-2021/2.4.3
+    checkable: partial
+    items:
+      - subject: 出入口闸机
+        field: min_clear_width_mm
+        value: 900
+        condition: 开启后的通行净宽
+
+  - clause: GB55019-2021/2.5.3
+    checkable: partial
+    items:
+      - subject: 无障碍门
+        field: max_level_difference_mm
+        value: 15
+        condition: 门口高差
+      - subject: 无障碍门
+        field: max_slope
+        value: "1:10"
+        condition: 高差斜面过渡坡度
+
+  - clause: GB55019-2021/2.5.4
+    checkable: partial
+    items:
+      - subject: 无障碍手动门
+        field: min_clear_width_mm
+        value: 900
+        condition: 新建和扩建
+      - subject: 无障碍手动门
+        field: min_clear_width_mm
+        value: 800
+        condition: 既有建筑改造或改建
+      - subject: 无障碍门扶手
+        field: min_handrail_height_mm
+        value: 850
+        condition: 操作部分距地面
+      - subject: 无障碍门扶手
+        field: max_handrail_height_mm
+        value: 1000
+        condition: 操作部分距地面
+
+  - clause: GB55019-2021/2.5.5
+    checkable: partial
+    items:
+      - subject: 无障碍自动门
+        field: min_clear_width_mm
+        value: 1000
+
+  - clause: GB55019-2021/2.5.7
+    checkable: partial
+    items:
+      - subject: 无障碍连续门
+        field: min_clearance_mm
+        value: 1500
+        condition: 两道门之间除去门扇摆动空间后的净距
+
+  - clause: GB55019-2021/2.5.9
+    checkable: partial
+    items:
+      - subject: 无障碍双向门观察窗
+        field: max_height_mm
+        value: 850
+        condition: 通视部分下沿距地面
+
+  - clause: GB55019-2021/3.4.6
+    checkable: partial
+    items:
+      - subject: 床侧通道
+        field: min_width_mm
+        value: 1200
+        condition: 乘轮椅者上下床
+
+  # ── GB55037-2022 建筑防火通用规范（只收画图能定的宽度/净高）───────────
+  - clause: GB55037-2022/7.1.4
+    checkable: partial
+    items:
+      - subject: 疏散出口门
+        field: min_clear_width_mm
+        value: 800
+      - subject: 住宅户门
+        field: min_clear_width_mm
+        value: 800
+        condition: 直通室外地面
+      - subject: 住宅室内疏散楼梯
+        field: min_clear_width_mm
+        value: 1000
+        condition: 建筑高度不大于 18m 且一边设栏杆
+      - subject: 住宅室内疏散楼梯
+        field: min_clear_width_mm
+        value: 1100
+        condition: 其他住宅建筑
+      - subject: 疏散走道
+        field: min_clear_width_mm
+        value: 1100
+      - subject: 首层疏散外门
+        field: min_clear_width_mm
+        value: 1100
+      - subject: 公共建筑室内疏散楼梯
+        field: min_clear_width_mm
+        value: 1100
+      - subject: 大宽度疏散楼梯
+        field: max_width_mm
+        value: 2000
+        condition: 净宽大于 4.0m 时用扶手栏杆分隔后的区段宽度上限
+
+  - clause: GB55037-2022/7.1.5
+    checkable: partial
+    items:
+      - subject: 疏散通道
+        field: min_height_mm
+        value: 2100
+        condition: 净高度
+
+  - clause: GB55037-2022/7.1.8
+    checkable: partial
+    items:
+      - subject: 防烟楼梯间前室
+        field: min_area_m2
+        value: 6.0
+        condition: 公共建筑、高层厂房仓库、地下工程
+      - subject: 防烟楼梯间前室
+        field: min_area_m2
+        value: 4.5
+        condition: 住宅建筑
+      - subject: 消防电梯与防烟楼梯间合用前室
+        field: min_area_m2
+        value: 10.0
+        condition: 公共建筑、高层厂房仓库、地下工程
+      - subject: 消防电梯与防烟楼梯间合用前室
+        field: min_area_m2
+        value: 6.0
+        condition: 住宅建筑
+
+  - clause: GB55037-2022/7.1.11
+    checkable: partial
+    items:
+      - subject: 室外疏散楼梯栏杆
+        field: min_handrail_height_mm
+        value: 1100
+      - subject: 室外疏散楼梯
+        field: max_angle_deg
+        value: 45
+
+  - clause: GB55037-2022/7.1.18
+    checkable: partial
+    items:
+      - subject: 汽车库疏散距离
+        field: max_distance_mm
+        value: 60000
+        condition: 单层汽车库、位于建筑首层的汽车库
+      - subject: 汽车库疏散距离
+        field: max_distance_mm
+        value: 45000
+        condition: 其他汽车库且未设自动灭火系统
+      - subject: 汽车库疏散距离
+        field: max_distance_mm
+        value: 60000
+        condition: 其他汽车库且设自动灭火系统

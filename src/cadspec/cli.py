@@ -14,7 +14,7 @@ import json
 import sys
 from pathlib import Path
 
-__version__ = "0.1.0"
+from . import __version__
 
 
 def _fix_stdout() -> None:
@@ -154,6 +154,7 @@ def cmd_ask(args: argparse.Namespace) -> int:
 
 
 def cmd_kb(args: argparse.Namespace) -> int:
+    from . import machine
     from .kb import load_clauses, load_rules, load_tables, validate_kb
 
     clauses = load_clauses()
@@ -190,6 +191,7 @@ def cmd_kb(args: argparse.Namespace) -> int:
 
         total = len(clauses)
         declared = tally["full"] + tally["partial"] + tally["none"]
+        constrained, constraint_items = machine.coverage(clauses)
         print("条文可判定性覆盖")
         print(f"  条文总数        {total}")
         print(f"  已声明 checkable {declared}"
@@ -201,6 +203,7 @@ def cmd_kb(args: argparse.Namespace) -> int:
         print(f"  规则数          {len(rules)}")
         cited = {r.cite for r in rules if r.cite}
         print(f"  被规则引用的条文 {len(cited)}")
+        print(f"  数值约束        {constrained} 条条文 / {constraint_items} 项（M2）")
         print()
         head = (f"  {'标准':<16}{'条文':>5}{'full':>6}{'partial':>9}"
                 f"{'none':>6}{'未声明':>8}{'规则':>6}")

@@ -25,7 +25,8 @@
 | 附表 | 7 张，逐格转录（楼梯踏步、疏散净宽、日照、退距、线宽组、厕所隔间、单出口规模） |
 | 检查规则 | 25 条 |
 | 能自动判的条文 | 20 / 626（3%） |
-| 测试 | 157 passed |
+| 数值约束 | 50 条条文 / 114 项（M2） |
+| 测试 | 171 passed |
 | 命令 | `ask` 按意图查条文 / `doctor` 体检 / `check` 判定 / `kb` 覆盖统计 |
 | 分发 | pip 包（wheel 里带 `data/`）+ 本地打包的 exe（**不进仓库**） |
 
@@ -50,6 +51,12 @@
 查询提住宅、又没提公共/无障碍时优先 GB55038-2025、压无障碍专用条文。
 `tests/test_search.py` 用 12 条真实提问锁 top-1。
 
+**数值约束（2026-11，M2）**：`data/constraints.yaml` 收 50 条画图高频条文、114 项
+数值约束（`machine.constraints`），覆盖 GB55038 第 4 章、GB55031 第 5 章、
+GB55019 无障碍、GB55037 疏散。字段名自带单位；数值必须能在条文里找到，派生值
+必须写 `basis`；有约束必须有 `checkable`。校验在 `src/cadspec/machine.py`，
+`kb verify` 一起查，测试 `tests/test_machine.py`。`ask` 现在会打印「该取多少」。
+
 **没做到的**：agent 在动手画之前不会来问规范。这是下一阶段的全部工作。
 
 ---
@@ -62,8 +69,9 @@
 一句话版本：**先做 L1 `ask`（按意图查条文），再做 L2 `constrain`（按构件取参数），
 L3 `check` 这一阶段不加规则。**
 
-从 M1 开始。M1 的骨架（`ask` + 同义词 + 12 条回归）已经落在 2026-11；剩下的是
-拿真实提问继续补同义词、以及 M2 的 `machine` 数据填充。
+M1（`ask` + 同义词 + 12 条回归）与 M2（`machine.constraints` 50 条 / 114 项）
+已经在 2026-11 落地。下一步是 M3：`constrain` 按 subject 取参数，把
+`machine.constraints` 接到 agent 画图前的调用上。M1 剩下的只是拿真实提问继续补同义词。
 
 ---
 
@@ -122,6 +130,10 @@ L3 `check` 这一阶段不加规则。**
 - **非 mm 单位不能硬套 mm 阈值**：`$INSUNITS=6`（米）的图，房间面积会差 1000 倍、
   门宽差 1000 倍，不换算还算"合规"比报错更危险。字高与轴号半径可以折算；
   几何识别（`GRID_MM`/`GAP_MAX` 和经验阈值写死 mm）直接跳过，宁可不下结论。
+- **打包后数据路径一律走 `kb.DATA_DIR`**：`rooms.py` 曾写成
+  `Path(__file__).parents[2] / "data"`，源码运行正常，PyInstaller 里 `__file__` 在
+  `_MEIPASS` 下，严格档几何识别直接报 `FileNotFoundError: ...rooms/names.yaml`，
+  报告里只剩一句「几何识别失败」。任何新数据文件都从 `kb.DATA_DIR` 拼。
 
 ---
 

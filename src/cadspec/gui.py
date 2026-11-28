@@ -14,7 +14,12 @@ from tkinter import filedialog, messagebox
 from tkinter import font as tkfont
 from tkinter import scrolledtext, ttk
 
-APP_TITLE = "cadspec — 建筑图纸合规检查"
+try:  # 打包成 exe 时入口是脚本，包导入可能晚一步；失败也不该拖垮窗口
+    from cadspec import __version__
+except Exception:  # pragma: no cover - 仅打包环境
+    __version__ = "0.2.0"
+
+APP_TITLE = f"cadspec {__version__} — 建筑图纸合规检查"
 LEVELS = ("宽松（只看图纸表达）", "严格（含房间与门窗尺度）")
 
 
@@ -22,6 +27,7 @@ class App:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
         self.path = tk.StringVar()
+        self.query = tk.StringVar()
         self.scale = tk.StringVar(value="100")
         self.level = tk.StringVar(value=LEVELS[1])
         self.status = tk.StringVar(value="先选一张 DXF 图纸")
@@ -68,6 +74,15 @@ class App:
         ttk.Button(opts, text="保存报告…", command=self.save).pack(side="left")
         ttk.Button(opts, text="清空", command=lambda: self.out.delete("1.0", "end")).pack(side="left", padx=(6, 0))
 
+        ask = ttk.Frame(self.root)
+        ask.pack(fill="x", **pad)
+
+        ttk.Label(ask, text="查条文", font=self.f_ui).pack(side="left")
+        ask_entry = ttk.Entry(ask, textvariable=self.query, font=self.f_ui)
+        ask_entry.pack(side="left", fill="x", expand=True, padx=(8, 6))
+        ask_entry.bind("<Return>", lambda _e: self.ask())
+        ttk.Button(ask, text="问一句", command=self.ask).pack(side="left")
+
         self.out = scrolledtext.ScrolledText(
             self.root, wrap="word", font=self.f_mono, undo=False,
             bg="#12161c", fg="#d7dde5", insertbackground="#d7dde5",
@@ -88,6 +103,8 @@ class App:
             "  1. 点「选择…」挑一张 .dxf 图纸\n"
             "  2. 先点「体检」——它告诉你这张图能不能被读懂，要改哪几处\n"
             "  3. 再点「检查」——它逐条判合规，每条写明依据第几条、错在哪个实体\n\n"
+            "画之前想先查「该取多少」，在下面的「查条文」里写一句：\n"
+            "  卧室最小面积 / 户门通行净宽 / 轮椅坡道坡度，回车即可。\n\n"
             "「严格」档会尝试识别房间和门窗，要求墙用多线（MLINE）画在\n"
             "「外墙」「内墙」图层。不满足时它会降级并在报告里说明，不会静默出错。\n\n"
             "能自动判定的条文约占全部条文的 3%，其余是供检索和解释用的。\n"
@@ -118,6 +135,24 @@ class App:
         self.out.configure(state="normal")
         self.out.delete("1.0", "end")
         self.out.configure(state="disabled")
+
+    def ask(self) -> None:
+        """查条文：不碰图纸，直接把一句人话落到条文上（M1/M2）。"""
+        q = self.query.get().strip()
+        if not q:
+            messagebox.showinfo(APP_TITLE, "在「查条文」里写一句，比如：卧室最小面积。")
+            return
+        try:
+            from cadspec.search import render_text, search
+
+            hits = search(q, limit=5)
+        except Exception as exc:  # 数据坏了也要说人话，不弹 traceback
+            messagebox.showerror(APP_TITLE, f"查条文出错：\n{exc}")
+            return
+        self._clear()
+        self._append(render_text(hits, q))
+        self._scroll_top()
+        self.status.set(f"查条文：{len(hits)} 条")
 
     def run(self, mode: str) -> None:
         if self._busy:

@@ -410,7 +410,7 @@ def _block(label: str, text: str, width: int, limit: int) -> list[str]:
     return rows[:limit]
 
 
-def render_text(rep: DoctorReport, version: str = "0.1.0") -> str:
+def render_text(rep: DoctorReport, version: str = "0.2.0") -> str:
     W = 78
     lines: list[str] = []
     lines.append("=" * W)

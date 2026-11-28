@@ -10,5 +10,5 @@
 """
 from .model import Clause, Finding, ReviewContext, Rule, Severity, Status
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 __all__ = ["Clause", "Rule", "Finding", "ReviewContext", "Severity", "Status", "__version__"]
